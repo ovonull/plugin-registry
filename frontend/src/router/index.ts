@@ -16,6 +16,11 @@ export const appRoutes: RouteRecordRaw[] = [
 
 const router = createRouter({
   history: createWebHistory(),
+  // 跨页锚点导航（如文档页顶栏「关于」跳回首页 #about）时滚动到目标区块；
+  // 无锚点时维持默认行为，不改动现有翻页滚动表现。
+  scrollBehavior(to) {
+    if (to.hash) return { el: to.hash, behavior: 'smooth' }
+  },
   routes: [
     {
       path: '/login',

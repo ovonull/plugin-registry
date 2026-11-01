@@ -40,6 +40,7 @@ function enterConsole() {
         <a v-if="active === 'market'" class="active" href="#plugins">插件市场</a>
         <RouterLink v-else to="/">插件市场</RouterLink>
         <a v-if="active === 'market'" href="#about">关于</a>
+        <RouterLink v-else to="/#about">关于</RouterLink>
         <RouterLink to="/develop" :class="{ active: active === 'develop' }">开发文档</RouterLink>
       </nav>
 

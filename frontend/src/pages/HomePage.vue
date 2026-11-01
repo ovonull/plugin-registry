@@ -361,7 +361,6 @@ onMounted(() => {
 
     <footer class="home-footer">
       <span>PlugHub 插件库 · 插件分发与审核平台</span>
-      <span>索引地址 <code>/api/registry/index.json</code></span>
     </footer>
 
     <BaseModal :open="detailOpen" :title="detail?.name || '插件详情'" width="620px" @close="detailOpen = false">
