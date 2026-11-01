@@ -15,8 +15,7 @@ import logging
 from typing import Any
 
 from app.common.time_utils import format_beijing
-from app.models.plugin import Plugin, PluginInstallation, PluginVersion
-from app.services.plugin_config_service import config_schema, load_config
+from app.models.plugin import Plugin, PluginVersion
 
 
 logger = logging.getLogger("uvicorn.error")
@@ -99,82 +98,6 @@ def serialize_plugin(
         ),
         "created_at": format_beijing(plugin.created_at),
         "updated_at": format_beijing(plugin.updated_at),
-    }
-
-
-def serialize_installation(
-    installation: PluginInstallation,
-    plugin: Plugin | None,
-    version: PluginVersion | None,
-    bot_qqs: list[str] | None = None,
-    latest_version: PluginVersion | None = None,
-) -> dict[str, Any]:
-    """
-    将插件安装记录转换为统一接口响应。
-
-    Args:
-        installation: 安装记录。
-        plugin: 对应的插件主表记录。
-        version: 安装时对应的版本记录。
-        bot_qqs: 该安装已分配的机器人 QQ 列表，未传入时按空列表返回。
-        latest_version: 插件当前生效版本（即最新已上架版本），用于判断能否升级。
-    Returns:
-        含配置项定义、已批准能力、生效能力与生效机器人的安装信息，
-        以及新版本号、新版本已批准能力与是否可升级。
-    """
-    # 只有插件仍在上架、且新版本已通过审核时才提示升级，
-    # 否则用户点了也升不了，徒增困惑。
-    upgradable = bool(
-        latest_version is not None
-        and latest_version.id != installation.version_id
-        and latest_version.review_status == "approved"
-        and plugin is not None
-        and not plugin.is_deleted
-        and plugin.is_published
-    )
-    return {
-        "id": installation.id,
-        "owner_id": installation.owner_id,
-        "plugin_id": installation.plugin_id,
-        "plugin_name": plugin.name if plugin is not None else "",
-        "plugin_summary": plugin.summary if plugin is not None else "",
-        "plugin_published": bool(plugin.is_published) if plugin is not None else False,
-        # 仓库来源的插件支持「检查更新」，压缩包来源没有关联仓库。
-        "plugin_source_type": plugin.source_type if plugin is not None else "",
-        "plugin_repo_url": plugin.repo_url if plugin is not None else "",
-        "bot_qqs": sorted(bot_qqs or []),
-        "version_id": installation.version_id,
-        "version": version.version if version is not None else "",
-        "is_enabled": installation.is_enabled,
-        "capabilities": (
-            load_code_list(version.capabilities_json) if version else []
-        ),
-        "approved_capabilities": (
-            load_code_list(version.granted_capabilities_json) if version else []
-        ),
-        "granted_capabilities": load_code_list(
-            installation.granted_capabilities_json
-        ),
-        "config": load_config(installation, version),
-        "config_schema": config_schema(version),
-        "has_update": upgradable,
-        "latest_version": latest_version.version if latest_version is not None else "",
-        "latest_version_id": (
-            latest_version.id if latest_version is not None else None
-        ),
-        # 新版本申请与已批准的能力，前端据此提示「升级后需要补勾哪些能力」。
-        "latest_capabilities": (
-            load_code_list(latest_version.capabilities_json)
-            if latest_version is not None
-            else []
-        ),
-        "latest_approved_capabilities": (
-            load_code_list(latest_version.granted_capabilities_json)
-            if latest_version is not None
-            else []
-        ),
-        "created_at": format_beijing(installation.created_at),
-        "updated_at": format_beijing(installation.updated_at),
     }
 
 

@@ -11,7 +11,7 @@ import { useRouter } from 'vue-router'
 import {
   AlertTriangle,
   ArrowRight,
-  Boxes,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -20,26 +20,21 @@ import {
   Github,
   Layers,
   LayoutGrid,
-  LogIn,
-  Moon,
-  Package,
   RefreshCw,
   Search,
   ShieldCheck,
   Sparkles,
-  Sun,
   Users,
 } from 'lucide-vue-next'
 import BaseModal from '../components/common/BaseModal.vue'
 import EmptyState from '../components/common/EmptyState.vue'
+import PublicHeader from '../components/home/PublicHeader.vue'
 import { registryApi } from '../api'
 import type { Pagination, RegistryPlugin, RegistryStats } from '../types'
 import { useAuth } from '../composables/useAuth'
-import { useTheme } from '../composables/useTheme'
 
 const router = useRouter()
 const auth = useAuth()
-const theme = useTheme()
 
 const keyword = ref('')
 const sort = ref<'all' | 'latest' | 'popular' | 'name'>('all')
@@ -196,37 +191,7 @@ onMounted(() => {
 
 <template>
   <div class="home-page">
-    <header class="home-nav">
-      <div class="home-nav-inner">
-        <div class="home-brand">
-          <img src="/napcat-logo.png" alt="PlugHub 插件库" />
-          <div>
-            <strong>PlugHub 插件库</strong>
-            <span>PLUGHUB</span>
-          </div>
-        </div>
-        <nav class="home-nav-links">
-          <a class="active" href="#plugins">插件市场</a>
-          <a href="#about">关于</a>
-        </nav>
-        <div class="home-nav-actions">
-          <button
-            type="button"
-            class="home-icon-button"
-            :title="theme.state.dark ? '切换亮色模式' : '切换暗色模式'"
-            @click="theme.toggleDark"
-          >
-            <Sun v-if="theme.state.dark" :size="18" />
-            <Moon v-else :size="18" />
-          </button>
-          <button type="button" class="home-cta" @click="enterConsole">
-            <LogIn v-if="!loggedIn" :size="16" />
-            <Boxes v-else :size="16" />
-            {{ loggedIn ? '进入控制台' : '登录 / 注册' }}
-          </button>
-        </div>
-      </div>
-    </header>
+    <PublicHeader active="market" />
 
     <section class="home-hero">
       <div class="home-hero-glow" aria-hidden="true" />
@@ -359,9 +324,14 @@ onMounted(() => {
               不用反复上传。
             </p>
           </div>
-          <button type="button" class="home-cta ghost" @click="enterConsole">
-            提交插件<ArrowRight :size="16" />
-          </button>
+          <div class="home-about-actions">
+            <RouterLink class="home-cta ghost" to="/develop">
+              <BookOpen :size="16" />开发文档
+            </RouterLink>
+            <button type="button" class="home-cta" @click="enterConsole">
+              提交插件<ArrowRight :size="16" />
+            </button>
+          </div>
         </div>
         <ol class="home-steps">
           <li>

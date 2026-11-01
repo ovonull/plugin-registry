@@ -6,11 +6,12 @@
 - ``/api/registry/plugins``：展示首页的分页列表；
 - ``/api/registry/plugins/{plugin_id}``：插件详情；
 - ``/api/registry/stats``：首页顶部统计；
+- ``/api/registry/capabilities``：能力目录，首页开发文档按风险等级展示；
 - ``/api/registry/packages/{plugin_id}/{version}.zip``：插件包下载。
 
 鉴权分两类：
 
-- **展示类**（plugins / stats / 详情）**不需要登录**，任何人都能看到已上架插件，
+- **展示类**（plugins / stats / 详情 / 能力目录）**不需要登录**，任何人都能看到已上架插件，
   这样插件库首页才是真正对外的门面；
 - **分发类**（index.json / 插件包下载）仍要求 ``require_registry_access``，即
   「后台配置的接入令牌」或「已登录账号会话」，避免索引和安装包被随意抓取。
@@ -24,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.responses import success
 from app.dependencies import get_session, require_registry_access
+from app.services.plugin_capability import capability_catalog
 from app.services.plugin_registry_export_service import (
     SORT_ALL,
     SORT_CHOICES,
@@ -110,6 +112,16 @@ async def registry_stats(
     service = RegistryExportService()
     data = await service.build_stats(session)
     return JSONResponse(content=success(data), headers=PUBLIC_CACHE_HEADERS)
+
+
+@router.get("/capabilities")
+async def registry_capabilities() -> JSONResponse:
+    """返回平台已登记的能力目录（匿名可访问）。
+
+    首页的开发文档用它渲染「能力声明」表格：能力中文名与风险等级都来自后端，
+    前端不硬编码枚举，避免两边描述不一致。
+    """
+    return JSONResponse(content=success(capability_catalog()), headers=PUBLIC_CACHE_HEADERS)
 
 
 @router.get("/plugins/{plugin_id}")

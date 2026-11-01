@@ -182,12 +182,6 @@ class Database:
                     f"{quote(column.name)} {type_sql} NULL"
                 )
                 connection.exec_driver_sql(statement)
-                # 新增的同步禁言开关对历史规则默认开启，避免旧记录因 NULL 意外跳过禁言。
-                if table_name == "forbidden_word_rules" and column.name == "mute_enabled":
-                    connection.exec_driver_sql(
-                        f"UPDATE {quote(table_name)} SET {quote(column.name)} = 1 "
-                        f"WHERE {quote(column.name)} IS NULL"
-                    )
                 logger.info("数据库补充字段：%s.%s", table_name, column.name)
             existing_indexes = {
                 str(item.get("name") or "")

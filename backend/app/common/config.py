@@ -1,7 +1,7 @@
 """
 应用环境配置。
 
-集中管理数据库、认证、OneBot 网络和服务监听参数，避免业务代码硬编码地址。
+集中管理数据库、认证、插件分发和服务监听参数，避免业务代码硬编码地址。
 """
 
 from dataclasses import dataclass
@@ -87,13 +87,7 @@ class Settings:
     session_hours: int = 168
     admin_username: str = "admin"
     admin_password: str = ""
-    napcat_token: str = ""
-    service_token: str = ""
     public_service_url: str = ""
-    onebot_action_timeout: int = 90
-    event_queue_size: int = 500
-    redis_url: str = ""
-    ai_followup_ttl: int = 259200
     cors_origins: tuple[str, ...] = ("*",)
     log_level: str = "info"
     log_file: str = "./data/logs/plugin_registry.log"
@@ -114,11 +108,6 @@ class Settings:
     # 裸机部署时可让后端顺带托管前端构建产物，实现单进程单端口；
     # 留空表示由 Nginx 等外部服务托管（Docker 部署即如此）。
     frontend_dist: str = ""
-    # 插件执行方式：null 只登记与审核、不执行代码；subprocess 由独立子进程运行插件。
-    plugin_runtime: str = "subprocess"
-    # 单条事件交给插件的处理超时，以及插件出网请求的超时，单位均为秒。
-    plugin_event_timeout: int = 10
-    plugin_http_timeout: int = 10
     # 仓库来源插件的自动同步：定时探测作者仓库的最新 tag，
     # 发现新版本自动登记，按审核策略决定是否免审上架。
     # 这三项只在后台「系统设置 → 插件同步」里维护，不读取环境变量，
@@ -147,13 +136,7 @@ class Settings:
             session_hours=_read_int("SESSION_HOURS", 168),
             admin_username=os.getenv("ADMIN_USERNAME", "admin").strip(),
             admin_password=os.getenv("ADMIN_PASSWORD", ""),
-            napcat_token=os.getenv("NAPCAT_TOKEN", ""),
-            service_token=os.getenv("SERVICE_TOKEN", ""),
             public_service_url=_read_public_service_url(),
-            onebot_action_timeout=_read_int("ONEBOT_ACTION_TIMEOUT", 90),
-            event_queue_size=_read_int("EVENT_QUEUE_SIZE", 500),
-            redis_url=os.getenv("REDIS_URL", "").strip(),
-            ai_followup_ttl=_read_int("AI_FOLLOWUP_TTL", 259200),
             cors_origins=origins or ("*",),
             log_level=os.getenv("LOG_LEVEL", "info").lower(),
             log_file=os.getenv(
@@ -170,10 +153,6 @@ class Settings:
             plugin_repo_token=os.getenv("PLUGIN_REPO_TOKEN", "").strip(),
             registry_token=os.getenv("REGISTRY_TOKEN", "").strip(),
             frontend_dist=os.getenv("FRONTEND_DIST", "").strip(),
-            plugin_runtime=os.getenv("PLUGIN_RUNTIME", "subprocess").strip().lower()
-            or "subprocess",
-            plugin_event_timeout=_read_int("PLUGIN_EVENT_TIMEOUT", 10),
-            plugin_http_timeout=_read_int("PLUGIN_HTTP_TIMEOUT", 10),
         )
 
 

@@ -11,6 +11,7 @@ NapCat 生态的插件分发平台：作者提交插件 → 平台审核 → 上
 | 模块 | 说明 |
 |---|---|
 | 展示首页 | 公开检索入口，卡片展示版本、能力声明、「新版本」角标，支持全部/最近更新/安装最多/名称排序 |
+| 开发文档 | 公开页 `/develop`：包结构、清单字段、能力声明、配置项、提交与审核规则、常见校验失败 |
 | 插件市场 | 已上架插件列表，可提交新插件（zip 上传或 GitHub tag/commit） |
 | 我的插件 | 作者视角的提交记录：最新版本、审核状态、驳回原因、版本历史 |
 | 插件审核 | 管理员审核版本与申请的能力，控制上架状态、维护信任作者名单 |
@@ -39,7 +40,7 @@ backend/
     common/          配置、数据库、日志、安全
   main.py            启动入口
 frontend/
-  src/pages/         页面（首页、插件市场、我的插件、审核台、系统设置）
+  src/pages/         页面（首页、开发文档、插件市场、我的插件、审核台、系统设置）
   src/styles/        全局样式与页面样式
 .github/workflows/
   build-images.yml   构建并推送 Docker 镜像（GitHub Actions）
@@ -191,6 +192,7 @@ journalctl -u pluginhub -f
 | `GET /api/registry/plugins` | 分页列表，支持 `keyword`、`sort=all\|latest\|popular\|name` |
 | `GET /api/registry/plugins/{plugin_id}` | 插件详情与版本历史 |
 | `GET /api/registry/stats` | 插件数、安装数、作者数 |
+| `GET /api/registry/capabilities` | 能力目录（能力码、中文名、风险等级、说明），首页开发文档使用 |
 
 **分发类接口（需要鉴权）** —— 给下游插件市场同步与安装用，两种身份任选：
 

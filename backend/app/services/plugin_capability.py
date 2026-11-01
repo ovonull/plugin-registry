@@ -4,6 +4,7 @@
 功能：
 1. 集中定义插件可以申请的全部能力，是审核面板与运行期放行的唯一依据；
 2. 为每项能力标注风险等级，高风险能力必须由管理员在审核时显式勾选才会生效；
+   本地未登记的能力一律放行且默认批准，风险判断交给宿主侧；
 3. 维护能力与 OneBot 动作的映射，供运行期能力闸门按动作反查所需能力。
 
 约定：
@@ -18,6 +19,7 @@ from typing import Any
 RISK_LOW = "low"
 RISK_MEDIUM = "medium"
 RISK_HIGH = "high"
+RISK_UNKNOWN = "unknown"
 
 
 CAPABILITY_SPECS: tuple[dict[str, Any], ...] = (
@@ -186,10 +188,6 @@ HIGH_RISK_CAPABILITY_CODES = frozenset(
     spec["code"] for spec in CAPABILITY_SPECS if spec["risk_level"] == RISK_HIGH
 )
 
-_LOW_AND_MEDIUM_CAPABILITY_CODES = frozenset(
-    spec["code"] for spec in CAPABILITY_SPECS if spec["risk_level"] != RISK_HIGH
-)
-
 # 动作名 → 能力码，供运行期能力闸门按动作反查所需能力。
 ACTION_CAPABILITY_MAP: dict[str, str] = {
     action: spec["code"] for spec in CAPABILITY_SPECS for action in spec["actions"]
@@ -202,12 +200,12 @@ def capability_label(code: str) -> str:
 
 
 def capability_risk_level(code: str) -> str:
-    """返回能力的风险等级，未登记的能力按高风险处理。"""
-    return CAPABILITY_RISK_LEVELS.get(code, RISK_HIGH)
+    """返回能力的风险等级，未登记的能力标记为 unknown 而不是高风险。"""
+    return CAPABILITY_RISK_LEVELS.get(code, RISK_UNKNOWN)
 
 
 def is_high_risk_capability(code: str) -> bool:
-    """判断能力是否属于高风险，高风险必须由管理员显式勾选才生效。"""
+    """判断能力是否属于已登记的高风险能力，未知能力不计入高风险。"""
     return code in HIGH_RISK_CAPABILITY_CODES
 
 
@@ -217,8 +215,13 @@ def capability_for_action(action_name: str) -> str | None:
 
 
 def default_granted_capabilities(declared: list[str]) -> list[str]:
-    """计算默认批准的能力：非高风险能力随审核通过生效，高风险能力默认不批准。"""
-    return [code for code in declared if code in _LOW_AND_MEDIUM_CAPABILITY_CODES]
+    """
+    计算默认批准的能力。
+
+    除已登记的高风险能力外全部默认批准，本地未登记的能力同样默认批准：
+    插件库只做分发，能力是否可用由宿主侧最终判定。
+    """
+    return [code for code in declared if code not in HIGH_RISK_CAPABILITY_CODES]
 
 
 def capability_catalog() -> list[dict[str, Any]]:

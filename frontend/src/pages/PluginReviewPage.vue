@@ -221,7 +221,7 @@ async function runConfirm() {
 function openApprove(row: PluginReviewVersion) {
   approveTarget.value = row
   approveComment.value = ''
-  // 默认只放行中低风险能力，高风险必须由管理员在本面板显式勾选。
+  // 默认放行全部非高风险能力（含本地未登记的未知能力），高风险必须由管理员在本面板显式勾选。
   approveSelection.value = catalogReady.value
     ? row.capabilities.filter((code) => capabilityRisk(code) !== 'high')
     : []
@@ -397,7 +397,7 @@ onMounted(async () => {
                     <button type="button" class="button ghost small" @click="openReject(row)"><X :size="15" />驳回</button>
                   </template>
                   <template v-else-if="row.review_status === 'approved'">
-                    <button v-if="!row.is_published" type="button" class="button primary small" title="上架后已安装的机器人才能启用该插件" @click="publishVersion(row)">{{ row.is_current ? '上架' : '上架并生效' }}</button>
+                    <button v-if="!row.is_published" type="button" class="button primary small" title="上架后插件才会出现在分发接口与公开市场" @click="publishVersion(row)">{{ row.is_current ? '上架' : '上架并生效' }}</button>
                     <button v-else-if="row.is_current" type="button" class="button ghost small" @click="unpublishPlugin(row)"><Ban :size="15" />下架</button>
                     <button v-else type="button" class="button primary small" @click="publishVersion(row)">设为当前</button>
                   </template>
@@ -482,7 +482,7 @@ onMounted(async () => {
     <BaseModal :open="approveOpen" title="审核通过并批准能力" width="680px" @close="approveOpen = false">
       <form v-if="approveTarget" class="plugin-config-form" @submit.prevent="submitApprove">
         <div class="task-edit-heading"><strong>{{ approveTarget.plugin_name || '未命名插件' }} · {{ approveTarget.version }}</strong><small>作者 {{ approveTarget.owner_username }} · 申请 {{ approveTarget.capabilities.length }} 项能力</small></div>
-        <p class="plugin-config-hint">默认已勾选全部中低风险能力；高风险能力必须手动勾选才会被批准，未勾选的能力插件无法调用。</p>
+        <p class="plugin-config-hint">默认已勾选全部非高风险能力（本地未登记的能力同样默认勾选）；高风险能力必须手动勾选才会被批准，未勾选的能力插件无法调用。</p>
         <p v-if="!catalogReady" class="plugin-config-warning">能力目录未能加载，无法判断各能力的风险等级，已默认全部取消勾选。请手动挑选需要批准的能力后再确认。</p>
         <div v-if="approveTarget.capabilities.length" class="capability-list">
           <label v-for="code in approveTarget.capabilities" :key="code" class="capability-item selectable" :class="{ 'needs-attention': capabilityRisk(code) === 'high' }">

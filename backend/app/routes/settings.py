@@ -8,7 +8,6 @@ from app.common.responses import BusinessError, success
 from app.dependencies import get_current_user, get_session
 from app.schemas import (
     AppearanceSettingsRequest,
-    AnimatedEmojiSettingsRequest,
     EmailSettingsRequest,
     GithubSettingsRequest,
     IntroductionSettingsRequest,
@@ -151,20 +150,6 @@ async def save_plugin_sync(
     )
     object.__setattr__(settings, "plugin_repo_sync_batch", int(payload.batch))
     return success(data, "插件自动同步设置已保存")
-
-
-@router.put("/animated-emoji/save")
-async def save_animated_emoji(
-    payload: AnimatedEmojiSettingsRequest,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    """保存动画表情分类提示词。"""
-    await _require_admin(request, session)
-    data = await SettingService(session).save_group(
-        "animated_emoji", payload.model_dump()
-    )
-    return success(data, "动画表情分类提示词已保存")
 
 
 @router.get("/registry/tokens")

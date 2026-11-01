@@ -37,6 +37,13 @@ const router = createRouter({
       meta: { title: '插件市场', public: true },
     },
     {
+      // 插件开发指南：公开文档页，首页与公开顶栏都能直达。
+      path: '/develop',
+      name: 'develop',
+      component: () => import('../pages/DevGuidePage.vue'),
+      meta: { title: '插件开发指南', public: true },
+    },
+    {
       // 后台容器：子路由都是绝对路径，这里的前缀只作为控制台入口使用。
       path: '/console',
       component: AppLayout,

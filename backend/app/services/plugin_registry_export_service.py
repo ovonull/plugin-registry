@@ -172,9 +172,8 @@ class RegistryExportService:
     async def _install_counts(self, session: AsyncSession) -> dict[str, int]:
         """按插件统计安装量，作为首页热度与索引 install_count 的唯一来源。
 
-        插件库本身不安装插件，本地的 plugin_installations 永远是空的，
-        因此这里以下游实际下载插件包的次数为准；老数据补列后为 NULL，
-        一并按 0 返回。
+        插件库本身不运行插件、也不维护安装记录，因此以下游实际下载插件包的
+        次数为准；老数据补列后为 NULL，一并按 0 返回。
         """
         result = await session.execute(
             select(Plugin.plugin_id, Plugin.download_count).where(

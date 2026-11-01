@@ -10,7 +10,7 @@
 约定：
 - 审核只审「能力清单」，不审代码内容，因此能力声明与批准结果必须逐项留痕；
 - plugin_reviews 只追加，本模块不提供任何修改与删除入口；
-- 信任名单管理在 PluginTrustService，安装启停在 PluginInstallService。
+- 信任名单管理在 PluginTrustService，能力批准依赖 PluginGate 的判定规则。
 """
 
 import json

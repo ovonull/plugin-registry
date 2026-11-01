@@ -31,9 +31,6 @@ GROUP_KEYS: dict[str, dict[str, str]] = {
         "name": "system.name",
         "description": "system.description",
     },
-    "animated_emoji": {
-        "classification_prompt": "animated_emoji.classification_prompt",
-    },
     "github": {
         "plugin_repo_token": "github.plugin_repo_token",
     },
@@ -64,18 +61,6 @@ DEFAULTS = {
     "introduction": {
         "name": "PlugHub 插件库",
         "description": "PlugHub 插件分发与审核平台",
-    },
-    "animated_emoji": {
-        "classification_prompt": (
-            "你是 QQ 动画表情图片分类器，必须先确认你确实看到了图片内容。"
-            "无论图片是否属于典型动画表情，都必须根据实际图片内容归入一个中文分类，"
-            "并始终返回严格 JSON："
-            '{"success":true,"category":"搞笑"}。'
-            "如果内容不清晰、不是动画表情或难以归类，也必须选择最接近的中文分类；"
-            "确实无法归入具体类型时使用“其他”，仍然返回 success=true 和非空 category。"
-            "绝对不要返回 success=false、空 category 或“未分类”。"
-            "只允许返回 JSON，不要 Markdown、解释、闲聊或其他文字。"
-        ),
     },
     "github": {"plugin_repo_token": ""},
     "plugin_sync": {

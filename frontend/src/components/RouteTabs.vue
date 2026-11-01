@@ -7,7 +7,7 @@ interface TabItem { name: string; title: string; path: string }
 
 const route = useRoute()
 const router = useRouter()
-const tabs = ref<TabItem[]>([{ name: 'dashboard', title: '仪表盘', path: '/dashboard' }])
+const tabs = ref<TabItem[]>([{ name: 'dashboard', title: '平台概览', path: '/dashboard' }])
 
 watch(
   () => route.fullPath,

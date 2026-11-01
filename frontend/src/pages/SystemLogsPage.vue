@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { History, Mail, TerminalSquare } from 'lucide-vue-next'
+import { History, Mail } from 'lucide-vue-next'
 import LoginLogPanel from '../components/system-logs/LoginLogPanel.vue'
 import EmailLogPanel from '../components/system-logs/EmailLogPanel.vue'
-import PluginActionLogPanel from '../components/system-logs/PluginActionLogPanel.vue'
 
-type Tab = 'login' | 'email' | 'plugin_action'
+type Tab = 'login' | 'email'
 
 const tabs = [
   { value: 'login' as const, label: '登录日志', icon: History, panel: LoginLogPanel },
   { value: 'email' as const, label: '邮件日志', icon: Mail, panel: EmailLogPanel },
-  { value: 'plugin_action' as const, label: '插件动作审计', icon: TerminalSquare, panel: PluginActionLogPanel },
 ]
 
 const activeTab = ref<Tab>('login')
@@ -25,7 +23,7 @@ const activePanel = computed(
       <div>
         <p class="eyebrow">SYSTEM LOGS</p>
         <h1>系统日志</h1>
-        <p>集中查看登录、邮件发送与插件动作审计记录，仅管理员可见。</p>
+        <p>集中查看登录与邮件发送记录，仅管理员可见。</p>
       </div>
     </div>
     <div class="inner-tabs" role="tablist">

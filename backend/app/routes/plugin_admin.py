@@ -18,7 +18,6 @@ from app.schemas_plugins import (
     PluginReviewRejectRequest,
     PluginTrustGrantRequest,
 )
-from app.services.plugin_action_log_service import PluginActionLogService
 from app.services.plugin_review_service import (
     CODE_REVIEW_FORBIDDEN,
     CODE_REVIEW_REQUEST_INVALID,
@@ -237,33 +236,6 @@ async def grant_trusted_author(
         session, reviewer, payload.user_id, payload.reason
     )
     return success(data, "已加入代码插件信任名单")
-
-
-@router.get("/action-logs")
-async def list_action_logs(
-    request: Request,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
-    plugin_id: str = Query("", max_length=100),
-    bot_qq: str = Query("", max_length=20),
-    result_code: str = Query("", max_length=20),
-    keyword: str = Query("", max_length=50),
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    """分页查询插件动作审计，记录只追加、不可修改。"""
-    _ensure_plugin_enabled(request)
-    user = await _ensure_admin(request, session)
-    data = await PluginActionLogService.list_logs(
-        session,
-        user,
-        page,
-        page_size,
-        plugin_id.strip(),
-        bot_qq.strip(),
-        result_code.strip(),
-        keyword.strip(),
-    )
-    return success(data)
 
 
 @router.post("/trusted-authors/{trust_id}/revoke")

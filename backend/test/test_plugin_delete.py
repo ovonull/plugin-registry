@@ -33,7 +33,7 @@ def _user_id(client: TestClient, token: str, username: str) -> int:
 
 
 def _grant_trust(client: TestClient, admin_token: str, user_id: int) -> None:
-    """把用户加进代码插件信任名单，允许其提交插件。"""
+    """把用户加进代码插件信任名单，使其提交的版本免审核直接上架。"""
     granted = client.post(
         "/api/plugin_admin/trusted-authors",
         headers=_headers(admin_token),
@@ -42,29 +42,8 @@ def _grant_trust(client: TestClient, admin_token: str, user_id: int) -> None:
     assert granted["success"] is True, granted
 
 
-def _approve_and_publish(client: TestClient, admin_token: str) -> None:
-    """把唯一版本审核通过并上架。"""
-    approved = client.post(
-        "/api/plugin_admin/versions/approve",
-        headers=_headers(admin_token),
-        json={
-            "plugin_id": PLUGIN_ID,
-            "version": VERSION,
-            "granted_capabilities": ["msg.send", "http.outbound"],
-            "comment": "删除测试",
-        },
-    ).json()
-    assert approved["success"] is True, approved
-    published = client.post(
-        "/api/plugin_admin/publish",
-        headers=_headers(admin_token),
-        json={"plugin_id": PLUGIN_ID, "version": VERSION},
-    ).json()
-    assert published["success"] is True, published
-
-
 def test_author_can_delete_own_plugin(tmp_path: Path) -> None:
-    """作者删除自己的插件：版本、安装记录、包目录一起清掉，同版本号可重新提交。"""
+    """作者删除自己的插件：版本与包目录一起清掉，同版本号可重新提交。"""
     with TestClient(create_app(build_plugin_settings(tmp_path))) as client:
         admin_token = login(client, "admin", "admin-password")
         register_user(client, "author_one", "author-pass1", "author@example.com", "插件作者")
@@ -73,22 +52,11 @@ def test_author_can_delete_own_plugin(tmp_path: Path) -> None:
             client, admin_token, _user_id(client, admin_token, "author_one")
         )
 
+        # 信任作者提交即免审核上架，删除的是一个已经生效的版本。
         submitted = submit_package(client, author_token, build_package(VALID_MANIFEST))
         assert submitted["success"] is True, submitted
-        _approve_and_publish(client, admin_token)
-
-        created_bot = client.post(
-            "/api/bots",
-            headers=_headers(author_token),
-            json={"bot_qq": "20001", "group_mode": "all", "is_enabled": True},
-        ).json()
-        assert created_bot["success"] is True, created_bot
-        installed = client.post(
-            "/api/plugins/installations",
-            headers=_headers(author_token),
-            json={"plugin_id": PLUGIN_ID, "bot_qqs": ["20001"]},
-        ).json()
-        assert installed["success"] is True, installed
+        assert submitted["data"]["version"]["review_status"] == "approved", submitted
+        assert submitted["data"]["plugin"]["is_published"] is True, submitted
 
         package_dir = tmp_path / "plugin-data" / "packages" / PLUGIN_ID
         assert package_dir.is_dir(), "提交后包目录应已落盘"
@@ -99,16 +67,11 @@ def test_author_can_delete_own_plugin(tmp_path: Path) -> None:
         assert deleted["success"] is True, deleted
         assert deleted["data"]["plugin_id"] == PLUGIN_ID
         assert deleted["data"]["deleted_versions"] == 1
-        assert deleted["data"]["affected_installations"] == 1
         assert not package_dir.exists(), "包目录必须一并删除"
 
-        # 插件与安装记录都从列表里消失。
+        # 插件从列表里消失。
         listed = client.get("/api/plugins", headers=_headers(author_token)).json()
         assert all(item["plugin_id"] != PLUGIN_ID for item in listed["data"]["items"])
-        remaining = client.get(
-            "/api/plugins/installations", headers=_headers(author_token)
-        ).json()
-        assert remaining["data"]["total"] == 0, remaining["data"]["items"]
 
         # 删除动作要留痕。
         logs = client.get(
@@ -137,9 +100,11 @@ def test_only_author_or_admin_can_delete(tmp_path: Path) -> None:
             client, admin_token, _user_id(client, admin_token, "author_two")
         )
 
+        # 信任作者提交即免审核上架，删除的是一个已经生效的版本。
         submitted = submit_package(client, author_token, build_package(VALID_MANIFEST))
         assert submitted["success"] is True, submitted
-        _approve_and_publish(client, admin_token)
+        assert submitted["data"]["version"]["review_status"] == "approved", submitted
+        assert submitted["data"]["plugin"]["is_published"] is True, submitted
 
         denied = client.post(
             f"/api/plugins/{PLUGIN_ID}/delete", headers=_headers(other_token)
@@ -156,7 +121,6 @@ def test_only_author_or_admin_can_delete(tmp_path: Path) -> None:
         ).json()
         assert removed["success"] is True, removed
         assert removed["data"]["deleted_versions"] == 1
-        assert removed["data"]["affected_installations"] == 0
 
         listed = client.get("/api/plugins", headers=_headers(admin_token)).json()
         assert all(item["plugin_id"] != PLUGIN_ID for item in listed["data"]["items"])

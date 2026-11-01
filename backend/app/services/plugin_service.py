@@ -7,7 +7,8 @@
 3. 按权限分页查询插件列表与详情，普通用户只能看到已上架插件和自己提交的插件；
 4. 所有注册用户都可以提交插件；管理员与信任名单内的作者提交后免审核直接上架。
 
-说明：审核状态流转、信任名单管理与插件安装启用不在本模块，属于后续阶段。
+说明：审核状态流转与信任名单管理不在本模块，分别在 PluginReviewService 与
+PluginTrustService；插件库只做收录与分发，不负责安装启用。
 """
 
 import json
@@ -24,12 +25,10 @@ from app.common.time_utils import beijing_now
 from app.models.entities import DataDictionary, User
 from app.models.plugin import (
     Plugin,
-    PluginInstallation,
     PluginReview,
     PluginTrustedAuthor,
     PluginVersion,
 )
-from app.services.plugin_binding_service import soft_delete_bindings
 from app.services.plugin_capability import capability_catalog
 from app.services.plugin_defaults import PLUGIN_DICTIONARY_DEFAULTS
 from app.services.plugin_manifest import manifest_summary
@@ -64,6 +63,27 @@ REVIEW_STATUS_REJECTED = "rejected"
 # 审核流水里的上下架状态，与 plugin_review_service 保持同一套取值。
 VISIBILITY_PUBLISHED = "published"
 VISIBILITY_UNPUBLISHED = "unpublished"
+
+
+def duplicate_version_hint(source_type: str, source_ref: str) -> str:
+    """重复提交同一版本时，按来源给出可操作的提示。
+
+    仓库来源且版本引用留空，说明版本号来自自动探测：仓库没有打新 tag，
+    只改清单里的版本号反而会让清单与实际 tag 对不上，所以提示回去打 tag。
+    其他情况直接提示改清单版本号。
+
+    Args:
+        source_type: repo 或 zip。
+        source_ref: 用户显式填写的版本引用，留空表示自动探测。
+    Returns:
+        拼接在错误信息末尾的中文提示。
+    """
+    if source_type == SOURCE_TYPE_REPO and not str(source_ref or "").strip():
+        return (
+            "自动探测拿到的已是最新版本，"
+            "请先在仓库里打新的 tag，或者更新清单里的版本号"
+        )
+    return "请修改清单中的版本号后重新上传"
 
 
 class PluginService:
@@ -199,7 +219,7 @@ class PluginService:
             if duplicate is not None and duplicate.review_status != REVIEW_STATUS_REJECTED:
                 raise BusinessError(
                     f"插件 {peeked_id} 的版本 {peeked_version} 已提交过，"
-                    "请修改清单中的版本号后重新上传",
+                    f"{duplicate_version_hint(source_type, source_ref)}",
                     CODE_PLUGIN_VERSION_EXISTS,
                 )
 
@@ -228,14 +248,9 @@ class PluginService:
                 package.plugin_id, package.version, package.checksum
             )
         if existing_version is not None and not reuse_rejected:
-            hint = "请修改清单中的版本号后重新上传"
-            if source_type == SOURCE_TYPE_REPO and not str(source_ref or "").strip():
-                hint = (
-                    "自动探测拿到的已是最新版本，"
-                    "请先在仓库里打新的 tag，或者更新清单里的版本号"
-                )
             raise BusinessError(
-                f"插件 {package.plugin_id} 的版本 {package.version} 已提交过，{hint}",
+                f"插件 {package.plugin_id} 的版本 {package.version} 已提交过，"
+                f"{duplicate_version_hint(source_type, source_ref)}",
                 CODE_PLUGIN_VERSION_EXISTS,
             )
 
@@ -640,16 +655,16 @@ class PluginService:
         """
         删除插件：管理员可删任意插件，其他用户只能删自己提交的插件。
 
-        删除范围包括插件主记录、全部版本、全部安装记录与磁盘包目录，并释放
-        机器人分配。版本记录物删除，删除后同一个插件标识与版本号可以重新提交；
-        审核流水保留，用于追溯谁在什么时候删掉了哪个插件。
+        删除范围包括插件主记录、全部版本与磁盘包目录。版本记录物理删除，
+        删除后同一个插件标识与版本号可以重新提交；审核流水保留，
+        用于追溯谁在什么时候删掉了哪个插件。
 
         Args:
             session: 数据库会话。
             user: 当前登录用户。
             plugin_id: 插件标识。
         Returns:
-            删除结果，含版本数、受影响的安装数与清理掉的包目录。
+            删除结果，含版本数与清理掉的包目录。
         Raises:
             BusinessError: 插件不存在、无权删除或包目录清理失败。
         """
@@ -676,15 +691,6 @@ class PluginService:
                 )
             )
         ).all()
-        installations = (
-            await session.scalars(
-                select(PluginInstallation).where(
-                    PluginInstallation.plugin_id == plugin_id,
-                    PluginInstallation.is_deleted.is_(False),
-                )
-            )
-        ).all()
-
         # 先清磁盘：文件删不掉就整体失败，避免留下“插件已删、包还在”的孤儿目录。
         removable, removed_dir, failure = self.source_service.remove_plugin_packages(
             plugin_id
@@ -692,11 +698,6 @@ class PluginService:
         if not removable:
             raise BusinessError(failure, CODE_PLUGIN_REQUEST_INVALID)
 
-        for installation in installations:
-            installation.is_deleted = True
-            installation.is_enabled = False
-            installation.updated_at = beijing_now()
-            await soft_delete_bindings(session, installation.id)
         for version in versions:
             await session.delete(version)
 
@@ -712,22 +713,20 @@ class PluginService:
             VISIBILITY_PUBLISHED if was_published else VISIBILITY_UNPUBLISHED,
             "deleted",
             user.id,
-            f"删除插件：清理 {len(versions)} 个版本、{len(installations)} 个安装",
+            f"删除插件：清理 {len(versions)} 个版本",
         )
         await session.commit()
         logger.info(
-            "插件已删除，插件=%s，操作人=%s，版本数=%s，安装数=%s，包目录=%s",
+            "插件已删除，插件=%s，操作人=%s，版本数=%s，包目录=%s",
             plugin_id,
             user.username,
             len(versions),
-            len(installations),
             removed_dir or "（无）",
         )
         return {
             "plugin_id": plugin_id,
             "name": plugin_name,
             "deleted_versions": len(versions),
-            "affected_installations": len(installations),
             "removed_package_dir": removed_dir,
         }
 

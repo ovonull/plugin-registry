@@ -1,6 +1,6 @@
-"""插件注册表、能力目录、上传通道与插件安装接口。
+"""插件注册表、能力目录与上传通道接口。
 
-说明：本模块提供插件提交、列表与详情查询、能力目录查询，以及插件的安装与启停。
+说明：本模块提供插件提交、列表与详情查询、能力目录查询与删除。
 审核流转与信任名单管理放在 plugin_admin 路由，仅管理员可访问。
 """
 
@@ -10,11 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.responses import BusinessError, success
 from app.dependencies import get_current_user, get_session
 from app.schemas_plugins import (
-    PluginInstallRequest,
-    PluginInstallationUpdateRequest,
     PluginRepoProbeRequest,
     PluginRepoSubmitRequest,
-    PluginUpgradeRequest,
 )
 from app.services.plugin_service import (
     CODE_PLUGIN_REQUEST_INVALID,
@@ -40,11 +37,6 @@ router = APIRouter(prefix="/api/plugins", tags=["插件"])
 def _plugin_service(request: Request) -> PluginService:
     """取出应用级插件服务实例。"""
     return request.app.state.container.plugin_service
-
-
-def _install_service(request: Request):
-    """取出应用级插件安装服务实例。"""
-    return request.app.state.container.plugin_install_service
 
 
 @router.get("")
@@ -167,101 +159,6 @@ async def submit_from_package(
         session, user, SOURCE_TYPE_ZIP, content=content
     )
     return success(data, "插件版本已提交，等待管理员审核")
-
-
-@router.get("/installations")
-async def list_installations(
-    request: Request,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
-    bot_qq: str = Query("", max_length=20),
-    plugin_id: str = Query("", max_length=100),
-    enabled: bool | None = Query(None),
-    mine: bool = Query(False),
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    """分页查询当前账号可管理的插件安装记录，mine=true 时只返回自己的。"""
-    service = _install_service(request)
-    PluginService.ensure_enabled(request.app.state.container.settings)
-    user = await get_current_user(request, session)
-    data = await service.list_installations(
-        session,
-        user,
-        page,
-        page_size,
-        bot_qq.strip(),
-        plugin_id.strip(),
-        enabled,
-        mine,
-    )
-    return success(data)
-
-
-@router.post("/installations")
-async def install_plugin(
-    payload: PluginInstallRequest,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    """为当前账号安装插件并分配机器人，安装后默认停用。"""
-    service = _install_service(request)
-    PluginService.ensure_enabled(request.app.state.container.settings)
-    user = await get_current_user(request, session)
-    data = await service.install(session, user, payload.plugin_id, payload.bot_qqs)
-    return success(data, "插件已安装，可按需开启")
-
-
-@router.put("/installations/{install_id}")
-async def update_installation(
-    install_id: int,
-    payload: PluginInstallationUpdateRequest,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    """修改插件安装的启用状态、插件配置、生效能力或生效机器人。"""
-    service = _install_service(request)
-    PluginService.ensure_enabled(request.app.state.container.settings)
-    user = await get_current_user(request, session)
-    data = await service.update_installation(
-        session,
-        user,
-        install_id,
-        payload.is_enabled,
-        payload.config,
-        payload.granted_capabilities,
-        payload.bot_qqs,
-    )
-    return success(data, "插件配置已保存")
-
-
-@router.post("/installations/{install_id}/upgrade")
-async def upgrade_installation(
-    install_id: int,
-    payload: PluginUpgradeRequest,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    """把安装记录升级到插件的新版本，配置与机器人分配尽量保留。"""
-    service = _install_service(request)
-    PluginService.ensure_enabled(request.app.state.container.settings)
-    user = await get_current_user(request, session)
-    data = await service.upgrade(session, user, install_id, payload.version)
-    message = "插件已升级" if not data.get("auto_disabled") else "插件已升级，需补填配置后重新开启"
-    return success(data, message)
-
-
-@router.post("/installations/{install_id}/delete")
-async def uninstall_plugin(
-    install_id: int,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    """卸载插件，记录保留但不再参与事件处理。"""
-    service = _install_service(request)
-    PluginService.ensure_enabled(request.app.state.container.settings)
-    user = await get_current_user(request, session)
-    await service.uninstall(session, user, install_id)
-    return success(None, "插件已卸载")
 
 
 @router.post("/{plugin_id}/delete")

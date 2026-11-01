@@ -3,13 +3,13 @@
 
 功能：
 1. 维护插件身份、版本与审核状态（审核状态机只落在 plugin_versions 上）；
-2. 记录插件在账号上的安装与启用状态，并维护该安装分配到哪些机器人；
-3. 维护免审核作者的信任名单（所有注册用户都能提交，名单内提交后免审核）；
-4. 以「只追加」方式记录审核流水与插件动作审计，供事后追责。
+2. 维护免审核作者的信任名单（所有注册用户都能提交，名单内提交后免审核）；
+3. 以「只追加」方式记录审核流水，供事后追责；
+4. 维护对外分发接口的接入令牌。
 
 设计约定：
 - 表之间不使用外键约束，关联关系全部由代码维护（与项目既有规范一致）；
-- plugin_reviews 与 plugin_action_logs 只追加，不提供 UPDATE / DELETE 入口；
+- plugin_reviews 只追加，不提供 UPDATE / DELETE 入口；
 - 审核状态只存在于 plugin_versions，plugins.is_published 是管理员的上架总闸，两者独立。
 """
 
@@ -95,56 +95,6 @@ class PluginVersion(Base, IntegerPrimaryKeyMixin, TimestampMixin, SoftDeleteMixi
     owner_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
 
 
-class PluginInstallation(Base, IntegerPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
-    """
-    插件安装表：记录某个账号安装了哪个插件的哪个版本。
-
-    一个账号对同一个插件只有一条安装记录，该账号下的多台机器人共用这份配置，
-    具体分配到哪几台机器人由 plugin_installation_bots 维护，因此换机器人无需重复安装。
-    """
-
-    __tablename__ = "plugin_installations"
-    __table_args__ = (
-        UniqueConstraint(
-            "owner_id", "plugin_id", name="uq_plugin_installation_owner_plugin"
-        ),
-        Index("ix_plugin_installation_owner_only", "owner_id"),
-    )
-
-    owner_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    plugin_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
-    version_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # 默认关闭，安装后需要用户显式开启，避免新装插件立即影响线上群。
-    is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    # 插件配置；含敏感字段时先用 SETTINGS_ENCRYPTION_SECRET 加密后再写入。
-    config_json: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    # 本安装实例实际生效的能力，默认继承版本批准值，允许按账号再收窄。
-    granted_capabilities_json: Mapped[str] = mapped_column(
-        Text, nullable=False, default=""
-    )
-
-
-class PluginInstallationBot(Base, IntegerPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
-    """
-    插件安装与机器人的分配关系。
-
-    一条记录表示「该安装实例允许在这台机器人上运行」，取消分配即软删除，
-    运行期按机器人反查安装实例，账号与账号之间互不可见。
-    """
-
-    __tablename__ = "plugin_installation_bots"
-    __table_args__ = (
-        UniqueConstraint(
-            "installation_id", "bot_qq", name="uq_plugin_installation_bot"
-        ),
-        Index("ix_plugin_installation_bot_qq", "bot_qq"),
-    )
-
-    owner_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    installation_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
-    bot_qq: Mapped[str] = mapped_column(String(20), nullable=False)
-
-
 class PluginTrustedAuthor(Base, IntegerPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     """信任名单：提交插件版本后免审核直接上架的作者。"""
 
@@ -177,31 +127,6 @@ class PluginReview(Base, IntegerPrimaryKeyMixin, TimestampMixin):
     to_status: Mapped[str] = mapped_column(String(20), nullable=False, default="")
     reviewer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
-
-
-class PluginActionLog(Base, IntegerPrimaryKeyMixin, TimestampMixin):
-    """插件动作审计日志，只追加，未授权调用也必须留痕。"""
-
-    __tablename__ = "plugin_action_logs"
-    __table_args__ = (
-        Index("ix_plugin_action_log_plugin", "plugin_id", "created_at"),
-        Index("ix_plugin_action_log_bot", "bot_qq", "created_at"),
-    )
-
-    plugin_id: Mapped[str] = mapped_column(String(100), nullable=False)
-    version_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    owner_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
-    bot_qq: Mapped[str] = mapped_column(String(20), nullable=False, default="")
-    group_id: Mapped[str] = mapped_column(String(30), nullable=False, default="")
-    user_id: Mapped[str] = mapped_column(String(30), nullable=False, default="")
-    action_name: Mapped[str] = mapped_column(String(50), nullable=False, default="")
-    capability: Mapped[str] = mapped_column(String(30), nullable=False, default="")
-    # 已脱敏的调用参数，禁止写入任何密钥或凭证。
-    params_json: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    # 取值 ok / denied / error / timeout，中文名称由 plugin_action_result 字典提供。
-    result_code: Mapped[str] = mapped_column(String(20), nullable=False, default="")
-    result_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class RegistryToken(Base, IntegerPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):

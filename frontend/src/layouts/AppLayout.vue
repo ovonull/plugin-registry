@@ -2,40 +2,24 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Bot,
-  BrainCircuit,
   ChevronDown,
-  Clock3,
   ChevronLeft,
-  ContactRound,
-  History,
-  Home,
   LayoutDashboard,
-  ListChecks,
   LogOut,
-  Mail,
   Menu,
-  Mic2,
-  MessageSquareReply,
-  MessagesSquare,
   Package,
-  PartyPopper,
   Plug,
   Moon,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
-  Settings,
   ScrollText,
-  ShieldAlert,
+  Settings,
   ShieldCheck,
   Sun,
-  Sticker,
-  TerminalSquare,
   UserRound,
   UsersRound,
   X,
-  KeyRound,
 } from 'lucide-vue-next'
 import { authApi } from '../api'
 import { useAuth } from '../composables/useAuth'
@@ -57,32 +41,16 @@ const mobileOpen = ref(false)
 const userMenuOpen = ref(false)
 const themeOpen = ref(false)
 
+// 与 router/index.ts 中 appRoutes 的 meta.icon 一一对应。
 const iconMap = {
-  home: Home,
-  history: History,
-  mail: Mail,
   dashboard: LayoutDashboard,
-  message: MessageSquareReply,
-  welcome: PartyPopper,
-  bot: Bot,
-  terminal: TerminalSquare,
+  package: Package,
+  plug: Plug,
+  'shield-check': ShieldCheck,
   user: UserRound,
   users: UsersRound,
   settings: Settings,
   'scroll-text': ScrollText,
-  'shield-alert': ShieldAlert,
-  'ai-keywords': KeyRound,
-  'list-checks': ListChecks,
-  brain: BrainCircuit,
-  messages: MessagesSquare,
-  friends: ContactRound,
-  'ai-records': BrainCircuit,
-  mic: Mic2,
-  clock: Clock3,
-  sticker: Sticker,
-  package: Package,
-  plug: Plug,
-  'shield-check': ShieldCheck,
 }
 interface MenuItem {
   path: string

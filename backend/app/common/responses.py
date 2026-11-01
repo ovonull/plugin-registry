@@ -28,15 +28,3 @@ def failure_response(message: str, code: int = 40001) -> JSONResponse:
     """以 HTTP 200 返回统一业务错误。"""
     return JSONResponse(status_code=200, content=failure(message, code))
 
-
-def onebot_error(message: str, retcode: int, echo: object = "") -> dict[str, Any]:
-    """构造 OneBot 11 失败响应。"""
-    return {
-        "status": "failed",
-        "retcode": retcode,
-        "data": None,
-        "message": message,
-        "wording": message,
-        "echo": echo,
-    }
-

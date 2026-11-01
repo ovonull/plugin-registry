@@ -265,18 +265,30 @@ def test_submit_repo_with_explicit_ref_still_rejects_branch(
         assert result["code"] == 40094
 
 
-def test_probe_endpoint_requires_upload_permission(tmp_path: Path) -> None:
-    """探测接口同样要求上传资格，避免被当成免费的 GitHub 代理使用。"""
+def test_probe_endpoint_requires_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """探测接口对所有登录用户开放，未登录一律拒绝，避免被当成免费的 GitHub 代理使用。"""
     from test_service import register_user
 
+    install_fake_github(
+        monkeypatch,
+        release={"tag_name": "v1.0.0", "published_at": "2026-10-01T00:00:00Z"},
+        package=repo_package("1.0.0"),
+    )
     with TestClient(create_app(build_plugin_settings(tmp_path))) as client:
+        anonymous = probe_repo(client, "")
+        assert anonymous["success"] is False
+        assert anonymous["code"] == 40100
+
+        # 上传已放开给所有注册用户，探测不再额外要求信任名单。
         register_user(
             client, "probe_user", "probe-pass1", "probe@example.com", "探测用户"
         )
         token = login(client, "probe_user", "probe-pass1")
-        result = probe_repo(client, token)
-        assert result["success"] is False
-        assert result["code"] == 40381
+        allowed = probe_repo(client, token)
+        assert allowed["success"] is True, allowed
+        assert allowed["data"]["version"] == "1.0.0"
 
 
 def test_probe_endpoint_returns_detected_version(
@@ -308,28 +320,6 @@ def check_update(client: TestClient, token: str, plugin_id: str) -> dict:
     ).json()
 
 
-def approve_and_publish(client: TestClient, token: str, version: str) -> None:
-    """审核通过并上架指定版本，让插件进入生效状态。"""
-    headers = {"Authorization": f"Bearer {token}"}
-    approved = client.post(
-        "/api/plugin_admin/versions/approve",
-        headers=headers,
-        json={
-            "plugin_id": "com.example.repo",
-            "version": version,
-            "granted_capabilities": ["msg.send", "http.outbound"],
-            "comment": "测试审核",
-        },
-    ).json()
-    assert approved["success"] is True, approved
-    published = client.post(
-        "/api/plugin_admin/publish",
-        headers=headers,
-        json={"plugin_id": "com.example.repo", "version": version},
-    ).json()
-    assert published["success"] is True, published
-
-
 def register_repo_plugin(
     client: TestClient,
     token: str,
@@ -343,7 +333,11 @@ def register_repo_plugin(
         release={"tag_name": tag, "published_at": "2026-10-01T00:00:00Z"},
         package=repo_package(version),
     )
-    assert submit_repo(client, token)["success"] is True
+    submitted = submit_repo(client, token)
+    assert submitted["success"] is True, submitted
+    # 管理员提交免审核直接上架，后续用例不必再手动审核。
+    assert submitted["data"]["version"]["review_status"] == "approved", submitted
+    assert submitted["data"]["plugin"]["is_published"] is True, submitted
 
 
 def test_check_update_reports_new_version(
@@ -353,7 +347,6 @@ def test_check_update_reports_new_version(
     with TestClient(create_app(build_plugin_settings(tmp_path))) as client:
         token = login(client, "admin", "admin-password")
         register_repo_plugin(client, token, monkeypatch, "1.0.0", "v1.0.0")
-        approve_and_publish(client, token, "1.0.0")
         # 仓库里已经推进到 1.1.0。
         install_fake_github(
             monkeypatch,
@@ -375,7 +368,6 @@ def test_check_update_reports_no_new_version(
     with TestClient(create_app(build_plugin_settings(tmp_path))) as client:
         token = login(client, "admin", "admin-password")
         register_repo_plugin(client, token, monkeypatch, "1.0.0", "v1.0.0")
-        approve_and_publish(client, token, "1.0.0")
         install_fake_github(
             monkeypatch,
             release={"tag_name": "v1.0.0", "published_at": "2026-10-01T00:00:00Z"},
@@ -412,7 +404,6 @@ def test_check_update_reports_current_version(
     with TestClient(create_app(build_plugin_settings(tmp_path))) as client:
         token = login(client, "admin", "admin-password")
         register_repo_plugin(client, token, monkeypatch, "1.0.0", "v1.0.0")
-        approve_and_publish(client, token, "1.0.0")
         install_fake_github(
             monkeypatch,
             release={"tag_name": "v1.1.0", "published_at": "2026-10-06T00:00:00Z"},

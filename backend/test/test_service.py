@@ -1,40 +1,31 @@
-"""管理接口与 OneBot HTTP/反向 WebSocket 协议测试。"""
+"""账号、认证与系统设置接口测试。"""
 
-import asyncio
 import hashlib
-import hmac
-import json
 from datetime import timedelta
 from pathlib import Path
 import secrets
-from concurrent.futures import ThreadPoolExecutor
-from types import SimpleNamespace
 
 import httpx
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 
 from app.application import create_app
 from app.common.config import GEETEST_PRIVATE_KEY, Settings
 from app.common.time_utils import beijing_now
-from app.models.entities import ChatMessage, EmailCode, GeetestChallenge
+from app.models.entities import EmailCode, GeetestChallenge
 from app.services.email_service import EmailService
 
 
-def build_settings(tmp_path: Path, token: str = "napcat-secret") -> Settings:
+def build_settings(tmp_path: Path) -> Settings:
     """构造隔离测试数据库配置。"""
     return Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
         admin_username="admin",
         admin_password="admin-password",
-        napcat_token=token,
-        service_token="service-secret",
         database_retry_count=2,
         database_retry_interval=1,
         # 本机 SQLite 建库偶发超过默认的 10 秒，放宽超时避免测试出现假失败。
         database_connect_timeout=30,
         session_hours=2,
-        onebot_action_timeout=2,
     )
 
 
@@ -113,396 +104,6 @@ def register_user(
     ).json()
 
 
-def test_user_scope_and_rule_crud(tmp_path: Path) -> None:
-    """普通用户只能看见自己的规则，规则删除使用软删除。"""
-    with TestClient(create_app(build_settings(tmp_path))) as client:
-        register = register_user(client, "alice", "alice-pass1", "alice@example.com", "Alice")
-        assert register["success"] is True
-        alice_token = login(client, "alice", "alice-pass1")
-        headers = {"Authorization": f"Bearer {alice_token}"}
-        client.post(
-            "/api/bots",
-            headers=headers,
-            json={"bot_qq": "123456", "group_mode": "all", "is_enabled": True},
-        )
-        created = client.post(
-            "/api/auto_replies",
-            headers=headers,
-            json={"keyword": "帮助", "bot_qq": "123456", "reply_content": "请查看帮助"},
-        )
-        assert created.json()["success"] is True
-        listed = client.get("/api/auto_replies", headers=headers)
-        assert listed.json()["data"]["total"] == 1
-
-        register_user(client, "bob", "bob-password1", "bob@example.com", "Bob")
-        bob_token = login(client, "bob", "bob-password1")
-        denied = client.post(
-            "/api/auto_replies",
-            headers={"Authorization": f"Bearer {bob_token}"},
-            json={"keyword": "other", "bot_qq": "123456", "reply_content": "denied"},
-        ).json()
-        assert denied["success"] is False
-        assert denied["code"] == 40332
-
-        admin_token = login(client, "admin", "admin-password")
-        client.app.state.container.onebot_service.reverse_manager._sessions[
-            "test-connection"
-        ] = SimpleNamespace(self_id="987654")
-        admin_list = client.get(
-            "/api/auto_replies", headers={"Authorization": f"Bearer {admin_token}"}
-        )
-        assert admin_list.json()["data"]["total"] == 1
-        dashboard = client.get(
-            "/api/dashboard?days=7",
-            headers={"Authorization": f"Bearer {admin_token}"},
-        ).json()
-        assert dashboard["success"] is True
-        assert "recent_rules" in dashboard["data"]
-        assert dashboard["data"]["public_service_url"] == "http://testserver:8000"
-        assert dashboard["data"]["connected_bot_count"] == 1
-        assert dashboard["data"]["connected_bots"] == ["987654"]
-        user_dashboard = client.get(
-            "/api/dashboard?days=7", headers=headers
-        ).json()
-        assert user_dashboard["data"]["connected_bot_count"] == 1
-        assert user_dashboard["data"]["connected_bots"] == []
-        deleted = client.post(f"/api/auto_replies/{created.json()['data']['id']}/delete", headers=headers)
-        assert deleted.json()["success"] is True
-        assert client.get("/api/auto_replies", headers=headers).json()["data"]["total"] == 0
-
-
-def test_http_event_signature_and_quick_reply(tmp_path: Path, caplog) -> None:
-    """HTTP 上报验签后能返回快速回复，并完整记录请求与响应。"""
-    caplog.set_level(20, logger="uvicorn.error")
-    settings = build_settings(tmp_path)
-    with TestClient(create_app(settings)) as client:
-        token = login(client, "admin", "admin-password")
-        headers = {"Authorization": f"Bearer {token}"}
-        client.post(
-            "/api/bots",
-            headers=headers,
-            json={"bot_qq": "123456", "group_mode": "all", "is_enabled": True},
-        )
-        created = client.post(
-            "/api/auto_replies",
-            headers=headers,
-            json={"keyword": "你好", "bot_qq": "123456", "reply_content": "你好呀"},
-        )
-        assert created.json()["success"] is True
-        event = {
-            "post_type": "message",
-            "message_type": "group",
-            "self_id": 123456,
-            "user_id": 88,
-            "group_id": 99,
-            "message_id": 321,
-            "raw_message": "你好，请问在吗",
-            "message": [
-                {"type": "at", "data": {"qq": "123456"}},
-                {"type": "text", "data": {"text": "你好，请问在吗"}},
-            ],
-            "sender": {
-                "user_id": 88,
-                "nickname": "测试用户",
-                "card": "测试群名片",
-                "role": "member",
-            },
-        }
-        raw = json.dumps(event, ensure_ascii=False).encode()
-        signature = "sha1=" + hmac.new(settings.napcat_token.encode(), raw, hashlib.sha1).hexdigest()
-        response = client.post(
-            "/onebot/v11/events?source=napcat",
-            content=raw,
-            headers={
-                "x-signature": signature,
-                "x-log-marker": "complete-request-header",
-            },
-        )
-        assert response.status_code == 200
-        assert response.json() == {"reply": "你好呀"}
-        assert "complete-request-header" in caplog.text
-        assert "你好，请问在吗" in caplog.text
-        assert '"query_string": "source=napcat"' in caplog.text
-        assert '"reply": "你好呀"' in caplog.text
-        assert '"http_status": 200' in caplog.text
-        async def load_messages() -> list[ChatMessage]:
-            async with client.app.state.container.database.session_factory() as session:
-                result = await session.execute(
-                    select(ChatMessage).where(ChatMessage.is_deleted.is_(False))
-                )
-                return list(result.scalars())
-
-        messages = client.portal.call(load_messages)
-        assert len(messages) == 1
-        assert messages[0].bot_qq == "123456"
-        assert messages[0].owner_id is not None
-        assert messages[0].group_id == "99"
-        assert messages[0].sender_user_id == "88"
-        assert messages[0].sender_nickname == "测试用户"
-        assert messages[0].message_text == "你好，请问在吗"
-        assert json.loads(messages[0].event_data)["raw_message"] == "你好，请问在吗"
-        invalid = client.post("/onebot/v11/events", content=raw, headers={"x-signature": "sha1=invalid"})
-        assert invalid.json()["retcode"] == 1403
-
-
-def test_reverse_websocket_auto_reply_and_action(tmp_path: Path) -> None:
-    """反向 WS 能接收事件、自动发动作，并关联业务动作响应。"""
-    with TestClient(create_app(build_settings(tmp_path))) as client:
-        admin_token = login(client, "admin", "admin-password")
-        client.post(
-            "/api/bots",
-            headers={"Authorization": f"Bearer {admin_token}"},
-            json={"bot_qq": "123456", "group_mode": "all", "is_enabled": True},
-        )
-        client.post(
-            "/api/auto_replies",
-            headers={"Authorization": f"Bearer {admin_token}"},
-            json={"keyword": "ping", "bot_qq": "123456", "reply_content": "pong"},
-        )
-        with client.websocket_connect("/onebot/v11/ws", headers={"Authorization": "Bearer napcat-secret", "X-Self-ID": "123456"}) as napcat:
-            napcat.send_json(
-                {
-                    "post_type": "message",
-                    "message_type": "group",
-                    "self_id": 123456,
-                    "user_id": 88,
-                    "group_id": 99,
-                    "message_id": 456,
-                    "raw_message": "ping",
-                    "message": [
-                        {"type": "at", "data": {"qq": "123456"}},
-                        {"type": "text", "data": {"text": "ping"}},
-                    ],
-                }
-            )
-            auto_action = napcat.receive_json()
-            assert auto_action["action"] == "send_group_msg"
-            assert auto_action["params"]["message"] == [
-                {"type": "reply", "data": {"id": "456"}},
-                {"type": "text", "data": {"text": "pong"}},
-            ]
-            async def load_messages() -> list[ChatMessage]:
-                async with client.app.state.container.database.session_factory() as session:
-                    result = await session.execute(
-                        select(ChatMessage).where(ChatMessage.is_deleted.is_(False))
-                    )
-                    return list(result.scalars())
-
-            messages = client.portal.call(load_messages)
-            assert len(messages) == 1
-            assert messages[0].source == "websocket"
-            assert messages[0].bot_account_id is not None
-            assert messages[0].message_text == "ping"
-            napcat.send_json({"status": "ok", "retcode": 0, "data": {"message_id": 1}, "echo": auto_action["echo"]})
-
-            with ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(
-                    lambda: client.post(
-                        "/onebot/api/get_login_info?access_token=service-secret",
-                        json={"echo": "hello"},
-                    )
-                )
-                action = napcat.receive_json()
-                assert action["action"] == "get_login_info"
-                napcat.send_json({"status": "ok", "retcode": 0, "data": {"user_id": 123456}, "echo": action["echo"]})
-                result = future.result(timeout=3).json()
-                assert result["status"] == "ok"
-                assert result["echo"] == "hello"
-
-
-def test_reverse_websocket_poke_auto_reply(tmp_path: Path) -> None:
-    """反向 WS 收到戳一戳机器人事件时按规则发送群消息。"""
-    with TestClient(create_app(build_settings(tmp_path))) as client:
-        headers = {"Authorization": f"Bearer {login(client, 'admin', 'admin-password')}"}
-        client.post(
-            "/api/bots",
-            headers=headers,
-            json={"bot_qq": "123456", "group_mode": "all", "is_enabled": True},
-        )
-        client.post(
-            "/api/auto_replies",
-            headers=headers,
-            json={"keyword": "戳一戳", "bot_qq": "123456", "reply_content": "别戳啦"},
-        )
-        with client.websocket_connect(
-            "/onebot/v11/ws",
-            headers={"Authorization": "Bearer napcat-secret", "X-Self-ID": "123456"},
-        ) as napcat:
-            napcat.send_json(
-                {
-                    "post_type": "notice",
-                    "notice_type": "notify",
-                    "sub_type": "poke",
-                    "self_id": 123456,
-                    "user_id": 88,
-                    "group_id": 99,
-                    "target_id": 123456,
-                }
-            )
-            action = napcat.receive_json()
-            assert action["action"] == "send_group_msg"
-            assert action["params"] == {"group_id": 99, "message": "别戳啦"}
-            napcat.send_json(
-                {"status": "ok", "retcode": 0, "data": {}, "echo": action["echo"]}
-            )
-
-
-def test_bot_group_allowlist_and_action_catalog(tmp_path: Path) -> None:
-    """Configured bot allowlists gate group replies and expose the full action UI catalog."""
-    settings = build_settings(tmp_path)
-    with TestClient(create_app(settings)) as client:
-        token = login(client, "admin", "admin-password")
-        headers = {"Authorization": f"Bearer {token}"}
-        bot = client.post(
-            "/api/bots",
-            headers=headers,
-            json={
-                "bot_qq": "123456",
-                "nickname": "test bot",
-                "group_mode": "allowlist",
-                "is_enabled": True,
-            },
-        ).json()
-        assert bot["success"] is True
-        assert client.get("/api/bots", headers=headers).json()["data"][0]["bot_qq"] == "123456"
-
-        client.post(
-            "/api/auto_replies",
-            headers=headers,
-            json={"keyword": "hello", "bot_qq": "123456", "reply_content": "world"},
-        )
-        event = {
-            "post_type": "message",
-            "message_type": "group",
-            "self_id": 123456,
-            "user_id": 88,
-            "group_id": 99,
-            "raw_message": "hello",
-        }
-        raw = json.dumps(event).encode()
-        signature = "sha1=" + hmac.new(
-            settings.napcat_token.encode(), raw, hashlib.sha1
-        ).hexdigest()
-        default_allowed = client.post(
-            "/onebot/v11/events", content=raw, headers={"x-signature": signature}
-        )
-        assert default_allowed.json() == {"reply": "world"}
-
-        group = client.post(
-            "/api/bots/123456/groups",
-            headers=headers,
-            json={"group_id": "99", "group_name": "test group", "is_enabled": False},
-        ).json()
-        assert group["success"] is True
-        blocked = client.post(
-            "/onebot/v11/events", content=raw, headers={"x-signature": signature}
-        )
-        assert blocked.json() == {}
-
-        group = client.post(
-            "/api/bots/123456/groups",
-            headers=headers,
-            json={"group_id": "99", "group_name": "test group", "is_enabled": True},
-        ).json()
-        assert group["success"] is True
-        allowed = client.post(
-            "/onebot/v11/events", content=raw, headers={"x-signature": signature}
-        )
-        assert allowed.json() == {"reply": "world"}
-
-        catalog = client.get("/api/bots/catalog", headers=headers).json()
-        assert catalog["success"] is True
-        assert len(catalog["data"]) > 100
-        actions = {item["action"]: item for item in catalog["data"]}
-        assert {
-            "forward_group_single_msg",
-            "friend_poke",
-            "get_ai_characters",
-            "send_ark_share",
-            "send_group_ark_share",
-            "send_group_sign",
-        }.issubset(actions)
-        assert actions["forward_group_single_msg"]["requires_group"] is True
-        assert actions["set_group_add_request"]["requires_group"] is False
-        assert actions["get_group_system_msg"]["requires_group"] is False
-        assert actions["get_ai_characters"]["requires_group"] is True
-        assert actions["get_ai_characters"]["example"] == {}
-        assert actions["set_group_kick"]["dangerous"] is True
-        assert actions["forward_msg"]["compatibility"] is True
-        assert actions["set_group_add_request"]["example"]["flag"] == "flag_123"
-        assert actions["send_group_msg"]["example"] == {"message": "hello"}
-        assert all(isinstance(item["example"], dict) for item in catalog["data"])
-
-
-def test_business_websocket_group_action_is_scoped(tmp_path: Path) -> None:
-    """Business WebSocket actions cannot bypass a bot's group allowlist."""
-    with TestClient(create_app(build_settings(tmp_path))) as client:
-        token = login(client, "admin", "admin-password")
-        headers = {"Authorization": f"Bearer {token}"}
-        client.post(
-            "/api/bots",
-            headers=headers,
-            json={"bot_qq": "123456", "group_mode": "allowlist", "is_enabled": True},
-        )
-        client.post(
-            "/api/bots/123456/groups",
-            headers=headers,
-            json={"group_id": "99", "group_name": "test group", "is_enabled": False},
-        )
-        with client.websocket_connect("/ws?access_token=service-secret") as service:
-            service.send_json(
-                {
-                    "action": "send_group_msg",
-                    "self_id": "123456",
-                    "params": {"group_id": 99, "message": "blocked"},
-                }
-            )
-            result = service.receive_json()
-            assert result["retcode"] == 40331
-
-
-def test_per_bot_http_transport(tmp_path: Path) -> None:
-    """A bot-specific HTTP endpoint and token override global transport settings."""
-    captured = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        captured["url"] = str(request.url)
-        captured["authorization"] = request.headers.get("authorization")
-        captured["self_id"] = request.headers.get("x-self-id")
-        return httpx.Response(200, json={"status": "ok", "retcode": 0, "data": {}})
-
-    with TestClient(create_app(build_settings(tmp_path))) as client:
-        token = login(client, "admin", "admin-password")
-        headers = {"Authorization": f"Bearer {token}"}
-        created = client.post(
-            "/api/bots",
-            headers=headers,
-            json={
-                "bot_qq": "123456",
-                "connection_mode": "http",
-                "http_url": "http://bot.example:3000",
-                "access_token": "bot-secret",
-                "group_mode": "all",
-                "is_enabled": True,
-            },
-        ).json()
-        assert created["success"] is True
-        client.app.state.container.onebot_service.http_client = httpx.AsyncClient(
-            transport=httpx.MockTransport(handler), timeout=2
-        )
-        response = client.post(
-            "/api/bots/123456/actions",
-            headers=headers,
-            json={"bot_qq": "123456", "action": "get_login_info", "params": {}},
-        ).json()
-        assert response["success"] is True
-        assert captured == {
-            "url": "http://bot.example:3000/get_login_info",
-            "authorization": "Bearer bot-secret",
-            "self_id": "123456",
-        }
-
-
 def test_email_password_and_code_login(tmp_path: Path) -> None:
     """注册后支持邮箱密码和一次性邮箱验证码登录。"""
     with TestClient(create_app(build_settings(tmp_path))) as client:
@@ -570,7 +171,7 @@ def test_system_settings_admin_permission_and_mask(tmp_path: Path) -> None:
                 "port": 465,
                 "username": "sender@example.com",
                 "password": "smtp-secret",
-                "sender_name": "NapCat Test",
+                "sender_name": "PlugHub Test",
                 "use_ssl": True,
             },
         ).json()

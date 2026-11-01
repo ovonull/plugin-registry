@@ -124,6 +124,36 @@ def test_normalize_manifest_keeps_unknown_config_type() -> None:
     assert normalized["config_schema"][0]["type"] == "group_multi_select"
 
 
+def test_normalize_manifest_keeps_unknown_nested_fields() -> None:
+    """嵌套层级的未知子字段同样放行：作者信息与配置项都原样保留。"""
+    payload = dict(
+        VALID_MANIFEST,
+        author={
+            "name": "测试作者",
+            "url": "https://example.com",
+            "email": "author@example.com",
+        },
+        config_schema=[
+            {
+                "key": "city",
+                "label": "默认城市",
+                "type": "text",
+                "placeholder": "例如 北京",
+                "widget": "city-picker",
+            }
+        ],
+    )
+    normalized = normalize_manifest(payload)
+    # 兼容宿主侧扩展的作者字段，分发环节不解析也不丢弃。
+    assert normalized["author"]["email"] == "author@example.com"
+    item = normalized["config_schema"][0]
+    assert item["placeholder"] == "例如 北京"
+    assert item["widget"] == "city-picker"
+    # 已知字段仍按默认值补齐，未知字段不影响结构。
+    assert item["required"] is False
+    assert item["options"] == []
+
+
 def test_normalize_manifest_rejects_bad_version_and_plugin_id() -> None:
     """版本号必须三段式，插件标识必须含点或连字符。"""
     with pytest.raises(BusinessError) as version_error:
@@ -136,13 +166,24 @@ def test_normalize_manifest_rejects_bad_version_and_plugin_id() -> None:
     assert "点或连字符" in id_error.value.message
 
 
-def test_normalize_manifest_rejects_unknown_capability() -> None:
-    """能力必须落在白名单内，词表外一个取值就拒收。"""
-    payload = dict(VALID_MANIFEST, capabilities=["msg.send", "db.read"])
-    with pytest.raises(BusinessError) as error:
-        normalize_manifest(payload)
-    assert error.value.code == 40091
-    assert "db.read" in error.value.message
+def test_normalize_manifest_keeps_unknown_capability() -> None:
+    """本地未登记的能力原样放行，但重复声明仍然拒收。"""
+    payload = dict(
+        VALID_MANIFEST, capabilities=["msg.send", "http.outbound", "db.read"]
+    )
+    normalized = normalize_manifest(payload)
+    # 插件库只做分发，能力是否可用由宿主判定，未知能力不能在分发环节被拦下。
+    assert normalized["capabilities"] == ["msg.send", "http.outbound", "db.read"]
+
+    with pytest.raises(BusinessError) as duplicated:
+        normalize_manifest(
+            dict(
+                VALID_MANIFEST,
+                capabilities=["msg.send", "http.outbound", "msg.send"],
+            )
+        )
+    assert duplicated.value.code == 40091
+    assert "重复出现" in duplicated.value.message
 
 
 def test_outbound_capability_requires_domain_whitelist() -> None:
@@ -179,6 +220,20 @@ def test_granted_capabilities_exclude_high_risk_by_default() -> None:
     with pytest.raises(BusinessError) as error:
         resolve_granted_capabilities(declared, ["group.mute"])
     assert error.value.code == 40091
+
+
+def test_unknown_capabilities_are_granted_by_default() -> None:
+    """本地未登记的能力与中低风险能力同等对待，默认随审核通过一并批准。"""
+    declared = ["msg.send", "db.read", "group.kick", "future.capability"]
+    assert resolve_granted_capabilities(declared, None) == [
+        "msg.send",
+        "db.read",
+        "future.capability",
+    ]
+    # 显式勾选时未知能力同样可以批准，顺序仍按清单申请顺序。
+    assert resolve_granted_capabilities(
+        declared, ["future.capability", "db.read", "group.kick"]
+    ) == ["db.read", "group.kick", "future.capability"]
 
 
 def test_zip_slip_and_missing_manifest_are_rejected(tmp_path: Path) -> None:
@@ -238,7 +293,11 @@ def test_plugin_feature_switch_defaults_on_and_can_be_disabled(tmp_path: Path) -
 def test_submit_package_and_query_registry(tmp_path: Path) -> None:
     """上传插件包后登记为待审核，列表、详情与能力目录均可查询。"""
     with TestClient(create_app(build_plugin_settings(tmp_path))) as client:
-        token = login(client, "admin", "admin-password")
+        # 用不在信任名单内的普通账号提交，走的是真实待审核队列。
+        register_user(
+            client, "plugin_user", "plugin-pass1", "plugin@example.com", "插件用户"
+        )
+        token = login(client, "plugin_user", "plugin-pass1")
         headers = {"Authorization": f"Bearer {token}"}
         submitted = submit_package(client, token, build_package(VALID_MANIFEST))
         assert submitted["success"] is True
@@ -283,6 +342,46 @@ def test_submit_package_and_query_registry(tmp_path: Path) -> None:
         assert "已提交过" in again["message"]
 
 
+def test_unknown_manifest_fields_reach_registry_export(tmp_path: Path) -> None:
+    """清单里的扩展字段原样入库，并随公开分发接口下发。
+
+    ``description_long`` / ``changelog`` 不在分发契约的必填字段里，属于「未知字段放行」
+    的直接受益方：分发接口按需读取，缺了才退回插件主表的短简介。
+    """
+    manifest = dict(
+        VALID_MANIFEST,
+        description="查询城市天气并发送到群聊",
+        description_long="支持按城市名或经纬度查询，返回未来三天预报。",
+        changelog="首个公开版本：支持多城市查询",
+    )
+    with TestClient(create_app(build_plugin_settings(tmp_path))) as client:
+        token = login(client, "admin", "admin-password")
+        submitted = submit_package(client, token, build_package(manifest))
+        assert submitted["success"] is True, submitted
+
+        detail = client.get(f"/api/registry/plugins/{VALID_MANIFEST['id']}").json()
+        assert detail["success"] is True, detail
+        data = detail["data"]
+        # 短简介取 description，完整说明与更新日志取清单里的扩展字段。
+        assert data["summary"] == manifest["description"]
+        assert data["description"] == manifest["description_long"]
+        assert data["changelog"] == manifest["changelog"]
+
+
+def test_registry_capability_catalog_is_public(tmp_path: Path) -> None:
+    """能力目录对匿名访客开放，首页开发文档靠它渲染能力表。"""
+    with TestClient(create_app(build_plugin_settings(tmp_path))) as client:
+        response = client.get("/api/registry/capabilities").json()
+        assert response["success"] is True, response
+        items = {item["code"]: item for item in response["data"]}
+        assert len(items) == 16
+        # 中文名与风险等级由后端给出，前端不再硬编码枚举。
+        assert items["msg.send"]["name"] == "发送消息"
+        assert items["msg.send"]["risk_level"] == "medium"
+        assert items["group.kick"]["risk_level"] == "high"
+        assert "send_group_msg" in items["msg.send"]["actions"]
+
+
 def test_repo_source_requires_tag_or_commit(tmp_path: Path) -> None:
     """仓库来源必须使用 tag 或 commit，分支名与非法地址都被拒绝。"""
     with TestClient(create_app(build_plugin_settings(tmp_path))) as client:
@@ -308,14 +407,16 @@ def test_repo_source_requires_tag_or_commit(tmp_path: Path) -> None:
         assert "github.com" in bad_url["message"]
 
 
-def test_untrusted_user_cannot_submit_package(tmp_path: Path) -> None:
-    """普通用户不在信任名单内时不能上传代码插件。"""
+def test_untrusted_user_submission_enters_review_queue(tmp_path: Path) -> None:
+    """普通用户不在信任名单内时也能提交，但版本停在待审核、不对外上架。"""
     with TestClient(create_app(build_plugin_settings(tmp_path))) as client:
         register_user(
             client, "plugin_user", "plugin-pass1", "plugin@example.com", "插件用户"
         )
         token = login(client, "plugin_user", "plugin-pass1")
-        denied = submit_package(client, token, build_package(VALID_MANIFEST))
-        assert denied["success"] is False
-        assert denied["code"] == 40381
-        assert "信任名单" in denied["message"]
+        submitted = submit_package(client, token, build_package(VALID_MANIFEST))
+        assert submitted["success"] is True, submitted
+        version = submitted["data"]["version"]
+        assert version["review_status"] == "pending"
+        assert version["granted_capabilities"] == []
+        assert submitted["data"]["plugin"]["is_published"] is False

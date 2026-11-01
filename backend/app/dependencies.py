@@ -1,4 +1,4 @@
-"""FastAPI 数据库会话、登录用户和服务令牌依赖。"""
+"""FastAPI 数据库会话与登录用户依赖。"""
 
 from collections.abc import AsyncIterator
 
@@ -38,18 +38,6 @@ async def get_current_user(
                 own_session, token
             )
     return await request.app.state.container.user_service.get_current_user(session, token)
-
-
-def verify_service_token(request: Request) -> None:
-    """校验面向业务程序的 OneBot HTTP 动作代理令牌。"""
-    expected = request.app.state.container.settings.service_token
-    if not expected:
-        return
-    supplied = request.query_params.get("access_token", "") or extract_bearer_token(
-        request
-    )
-    if not supplied or not secure_equals(supplied, expected):
-        raise BusinessError("服务访问令牌无效", 40303)
 
 
 async def require_registry_access(
