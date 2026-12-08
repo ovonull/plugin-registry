@@ -2,7 +2,7 @@
 插件能力的批准与出网白名单放行判断。
 
 功能：
-1. 校验并归一化清单中的出网域名白名单，声明访问外网能力时该白名单必填；
+1. 校验并归一化清单中的出网域名白名单，声明访问外网能力时白名单或动态配置来源必填；
 2. 按管理员勾选计算实际批准的能力，高风险能力默认不批准；
 3. 提供运行期出网域名匹配，白名单外的域名一律不放行。
 
@@ -32,6 +32,25 @@ DOMAIN_PATTERN = re.compile(
 # 插件库只登记与分发、不执行插件，域名条数不构成运行风险，这里只做防呆，
 # 避免清单异常膨胀；正常跨平台插件几十条属正常量级。
 MAX_DOMAIN_COUNT = 200
+
+
+def _validate_domain_config_keys(payload: dict[str, Any]) -> list[str]:
+    """校验哪些配置项可以作为出网域名来源。"""
+    raw = payload.get("domain_config_keys")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise BusinessError("动态出网域名配置必须是数组", CODE_DOMAIN_INVALID)
+    keys: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise BusinessError(
+                "动态出网域名配置的每一项都必须是非空文本", CODE_DOMAIN_INVALID
+            )
+        key = item.strip()
+        if key not in keys:
+            keys.append(key)
+    return keys
 
 
 def validate_allowed_domains(payload: dict[str, Any], declared: list[str]) -> list[str]:
@@ -74,14 +93,15 @@ def validate_allowed_domains(payload: dict[str, Any], declared: list[str]) -> li
             "同一主域下的子域可写成通配形式（例如 *.douyin.com）来合并",
             CODE_DOMAIN_INVALID,
         )
-    if OUTBOUND_CAPABILITY in declared and not domains:
+    dynamic_keys = _validate_domain_config_keys(payload)
+    if OUTBOUND_CAPABILITY in declared and not domains and not dynamic_keys:
         raise BusinessError(
-            "声明访问外网能力时必须同时填写出网域名白名单，否则视为未通过校验",
+            "声明访问外网能力时必须填写出网域名白名单，或声明从配置读取域名",
             CODE_DOMAIN_INVALID,
         )
-    if OUTBOUND_CAPABILITY not in declared and domains:
+    if OUTBOUND_CAPABILITY not in declared and (domains or dynamic_keys):
         raise BusinessError(
-            "未声明访问外网能力时不能填写出网域名白名单",
+            "未声明访问外网能力时不能填写出网域名配置",
             CODE_DOMAIN_INVALID,
         )
     return domains
