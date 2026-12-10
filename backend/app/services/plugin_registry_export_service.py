@@ -229,15 +229,18 @@ class RegistryExportService:
         """生成完整的公开索引数据，包地址按配置拼成绝对或相对路径。"""
         pairs = await self._published_pairs(session)
         counts = await self._install_counts(session)
-        entries = [
-            self._version_payload(
+        entries = []
+        for plugin, version in pairs:
+            entry = self._version_payload(
                 plugin,
                 version,
                 self.package_url_of(plugin.plugin_id, version.version, settings),
                 counts.get(plugin.plugin_id, 0),
             )
-            for plugin, version in pairs
-        ]
+            # 索引也要带 README：宿主详情请求失败时会回落索引快照，
+            # 没有这个字段就只能隐藏说明。只加在索引，列表接口不带全文。
+            entry["readme"] = str(getattr(version, "readme", "") or "")
+            entries.append(entry)
         entries.sort(key=lambda item: item["plugin_id"])
         return {
             "schema_version": SCHEMA_VERSION,
