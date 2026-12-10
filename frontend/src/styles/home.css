@@ -1338,22 +1338,59 @@
   white-space: pre-wrap;
 }
 
-/* README 按原文展示，保留 Markdown 符号和缩进；用等宽字体方便看代码块。 */
+/* README 渲染后的排版：内容来自插件作者，字体和颜色统一走主题变量。 */
 .home-detail-readme {
-  max-height: 260px;
+  max-height: 320px;
   overflow: auto;
-  margin: 0;
   padding: 11px 13px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
   line-height: 1.7;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.home-detail-readme > :first-child { margin-top: 0; }
+.home-detail-readme > :last-child { margin-bottom: 0; }
+.home-detail-readme h1,
+.home-detail-readme h2,
+.home-detail-readme h3,
+.home-detail-readme h4 { margin: 14px 0 7px; color: var(--text); line-height: 1.4; }
+.home-detail-readme h1 { font-size: 16px; }
+.home-detail-readme h2 { font-size: 14px; }
+.home-detail-readme h3,
+.home-detail-readme h4 { font-size: 13px; }
+.home-detail-readme p { margin: 8px 0; }
+.home-detail-readme ul,
+.home-detail-readme ol { margin: 8px 0; padding-left: 22px; }
+.home-detail-readme li { margin: 3px 0; }
+.home-detail-readme a { color: var(--primary); text-decoration: underline; }
+.home-detail-readme code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+}
+.home-detail-readme pre {
+  margin: 9px 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+.home-detail-readme pre code { padding: 0; background: transparent; }
+.home-detail-readme blockquote {
+  margin: 9px 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--border);
+  color: var(--text-subtle);
+}
+.home-detail-readme table { border-collapse: collapse; margin: 9px 0; }
+.home-detail-readme th,
+.home-detail-readme td { padding: 5px 9px; border: 1px solid var(--border); }
+.home-detail-readme img { max-width: 100%; height: auto; }
 
 .home-detail-links {
   display: flex;

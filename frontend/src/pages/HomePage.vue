@@ -32,6 +32,7 @@ import PublicHeader from '../components/home/PublicHeader.vue'
 import { registryApi } from '../api'
 import type { Pagination, RegistryPlugin, RegistryStats } from '../types'
 import { useAuth } from '../composables/useAuth'
+import { renderMarkdown } from '../markdown'
 
 const router = useRouter()
 const auth = useAuth()
@@ -53,6 +54,8 @@ const detailLoading = ref(false)
 const loadError = ref('')
 
 const loggedIn = computed(() => Boolean(auth.state.user))
+// README 来自插件作者，渲染走白名单过滤，不能直接信任原文。
+const detailReadmeHtml = computed(() => renderMarkdown(detail.value?.readme || ''))
 const sortOptions = [
   { value: 'all' as const, label: '全部插件', icon: LayoutGrid },
   { value: 'latest' as const, label: '最近更新', icon: Sparkles },
@@ -403,7 +406,8 @@ onMounted(() => {
 
         <div v-if="detail.readme" class="home-detail-section">
           <h4>README</h4>
-          <pre class="home-detail-readme">{{ detail.readme }}</pre>
+          <!-- 内容已经过白名单过滤，作者塞进来的脚本不会执行。 -->
+          <div class="home-detail-readme" v-html="detailReadmeHtml" />
         </div>
 
         <div v-if="detail.changelog" class="home-detail-section">
