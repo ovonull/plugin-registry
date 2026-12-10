@@ -60,6 +60,8 @@ MAX_UNCOMPRESSED_RATIO = 10
 MAX_UNCOMPRESSED_SIZE = 52428800
 MAX_SINGLE_FILE_SIZE = 5242880
 MAX_MEMBER_COUNT = 500
+# README 入库上限：详情接口要轻量，正常说明几 KB 就够。
+MAX_README_BYTES = 64 * 1024
 
 SKIPPED_DIRECTORIES = (".git/", "__pycache__/", ".idea/", ".vscode/", ".venv/")
 
@@ -75,6 +77,8 @@ class ExtractedPackage:
     package_path: str
     checksum: str
     file_count: int
+    # 包内 README.md 正文；没有或读取失败时为空串。
+    readme: str = ""
 
 
 @dataclass(slots=True)
@@ -559,6 +563,32 @@ class PluginSourceService:
             removed.append(str(child))
         return removed
 
+    @staticmethod
+    def read_package_readme(package_dir: Path) -> str:
+        """读包根目录的 README.md，用作插件详情里的说明。
+
+        只认包根目录、不做递归查找：子目录里的同名文件可能是依赖文档，
+        拿它当插件说明会误导。文件过大直接放弃——详情接口要轻量，
+        正常插件的 README 几 KB 足够，几十 KB 以上是打包出了问题。
+        读取失败一律返回空串：README 是锦上添花，不能让整个包提交失败。
+
+        Args:
+            package_dir: 插件包解包后的根目录。
+        Returns:
+            README 正文；没有文件、过大或读取失败时返回空串。
+        """
+        path = package_dir / "README.md"
+        if not path.is_file():
+            return ""
+        try:
+            if path.stat().st_size > MAX_README_BYTES:
+                logger.warning("插件 README 超过 %s 字节，已跳过：%s", MAX_README_BYTES, path)
+                return ""
+            return path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError as error:
+            logger.warning("读取插件 README 失败，已跳过：%s，错误=%s", path, error)
+            return ""
+
     def prepare_package(self, content: bytes) -> ExtractedPackage:
         """
         校验压缩包并归一化落盘。
@@ -604,6 +634,7 @@ class PluginSourceService:
             package_path=str(package_dir),
             checksum=checksum,
             file_count=len(members),
+            readme=self.read_package_readme(package_dir),
         )
 
     @staticmethod

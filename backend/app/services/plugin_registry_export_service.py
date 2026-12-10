@@ -360,6 +360,8 @@ class RegistryExportService:
                 version.capabilities_json
             )
             entry["entry"] = version.entry or ""
+            # 包内 README 正文随详情下发；老版本没存过就是空串，下游据此隐藏展示区。
+            entry["readme"] = str(getattr(version, "readme", "") or "")
             # 版本历史随详情一起下发，下游市场直接渲染版本记录，不用再单开接口。
             entry["versions"] = await self._version_history(session, plugin, version)
             return entry

@@ -276,6 +276,8 @@ class PluginService:
             ),
             "entry": str(manifest["entry"]),
             "package_path": package.package_path,
+            # README 随版本入库，详情接口直接返回，不依赖运行时包目录。
+            "readme": package.readme,
             "checksum": package.checksum,
             "source_ref": reference,
             "review_status": REVIEW_STATUS_APPROVED if auto_review else REVIEW_STATUS_PENDING,

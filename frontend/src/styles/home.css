@@ -1338,6 +1338,23 @@
   white-space: pre-wrap;
 }
 
+/* README 按原文展示，保留 Markdown 符号和缩进；用等宽字体方便看代码块。 */
+.home-detail-readme {
+  max-height: 260px;
+  overflow: auto;
+  margin: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .home-detail-links {
   display: flex;
   flex-wrap: wrap;

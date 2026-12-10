@@ -401,6 +401,11 @@ onMounted(() => {
           <p class="home-detail-desc">{{ detail.description }}</p>
         </div>
 
+        <div v-if="detail.readme" class="home-detail-section">
+          <h4>README</h4>
+          <pre class="home-detail-readme">{{ detail.readme }}</pre>
+        </div>
+
         <div v-if="detail.changelog" class="home-detail-section">
           <h4>更新内容</h4>
           <p class="home-detail-desc">{{ detail.changelog }}</p>

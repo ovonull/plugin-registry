@@ -235,6 +235,8 @@ export interface RegistryPlugin {
   min_host_version: string
   max_host_version: string
   changelog: string
+  // 包内 README.md 正文，老插件可能没有这个字段
+  readme?: string
   published_at: string
   created_at: string
   updated_at: string

@@ -79,6 +79,9 @@ class PluginVersion(Base, IntegerPrimaryKeyMixin, TimestampMixin, SoftDeleteMixi
     )
     entry: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     package_path: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    # 包内 README.md 的正文，提交版本时读取并入库。详情接口直接返回它，
+    # 不依赖运行时包目录还在不在；没有 README 的插件留空。
+    readme: Mapped[str] = mapped_column(Text, nullable=False, default="")
     # 归一化后包内容的 sha256，用于发现提交后内容被偷改
     checksum: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     # 仓库来源的 git tag 或 commit，压缩包来源为空
