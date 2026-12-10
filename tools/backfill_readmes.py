@@ -5,10 +5,15 @@
 
 默认只预览不写库；确认无误后加 --apply 才真正更新。
 
-用法：
+用法（本机有源码时）：
     python tools/backfill_readmes.py              # 预览
     python tools/backfill_readmes.py --apply      # 写入（会先问确认）
     BACKFILL_CONFIRM=yes python tools/backfill_readmes.py --apply   # 非交互写入
+
+Docker 部署（镜像不含 tools 目录，把本文件从宿主机喂进容器 stdin）：
+    docker exec -i pluginhub-backend python - < tools/backfill_readmes.py
+    BACKFILL_CONFIRM=yes docker exec -i pluginhub-backend \
+        python - --apply < tools/backfill_readmes.py
 
 写入前请先备份数据库。脚本幂等：已有 README 的版本会跳过，重复跑不会覆盖。
 只读包根目录的 README.md，不递归；超过大小上限的按空处理，与提交时口径一致。
@@ -18,7 +23,18 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+# 两种跑法都要支持：
+# 1. 本机直接跑脚本文件：从仓库结构推导 backend 路径；
+# 2. docker exec -i 容器 python - < 本文件：stdin 里没有 __file__，
+#    这时用镜像里的 PYTHONPATH=/app（backend/app 已被 COPY 到 /app/app）。
+# stdin 模式下 __file__ 可能是"<stdin>"，不是真实文件，要按当前目录找。
+if "__file__" in globals() and Path(__file__).is_file():
+    backend_path = Path(__file__).resolve().parent.parent / "backend"
+else:
+    # 容器里靠 PYTHONPATH=/app；本机从当前目录找 backend。
+    backend_path = Path.cwd() / "backend"
+if backend_path.is_dir() and str(backend_path) not in sys.path:
+    sys.path.insert(0, str(backend_path))
 
 import asyncio
 
