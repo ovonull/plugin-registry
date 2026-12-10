@@ -1,5 +1,6 @@
 """FastAPI 应用装配、生命周期和全局异常处理。"""
 
+import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import logging
@@ -33,6 +34,7 @@ from app.routes import (
 from app.services.email_log_service import EmailLogService
 from app.services.geetest_service import GeetestService
 from app.services.login_log_service import LoginLogService
+from app.services.plugin_readme_backfill_service import backfill_missing_readmes
 from app.services.plugin_repo_sync_service import PluginRepoSyncService
 from app.services.plugin_review_service import PluginReviewService
 from app.services.plugin_service import PluginService
@@ -199,6 +201,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 int(sync_settings.get("batch") or 20),
             )
             await plugin_service.initialize_defaults(session)
+        # 启动时补填老版本缺失的 README。只读包目录、幂等，失败不影响启动。
+        try:
+            async with database.session_factory() as backfill_session:
+                await asyncio.wait_for(
+                    backfill_missing_readmes(backfill_session),
+                    timeout=10,
+                )
+        except Exception as error:
+            logger.warning(
+                "启动时回填 README 失败，跳过：类型=%s，错误=%s",
+                type(error).__name__,
+                error,
+            )
         await plugin_repo_sync_service.start()
         try:
             yield
